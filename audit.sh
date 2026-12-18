@@ -53,7 +53,7 @@ run_and_log() {
 
     printf '\n--- %s ---\n' "$title" >> "$OUTPUT_FILE" || return 1
 
-    "$@" >> "$OUTPUT_FILE" 2>&1
+    "$@" </dev/null >> "$OUTPUT_FILE" 2>&1
 }
 
 run_root_and_log() {
