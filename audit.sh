@@ -1,6 +1,12 @@
 #!/bin/bash
 
-OUTPUT_FILE="linux_system_info_$(date +%Y%m%d%H%M%S).log"
+umask 077
+
+OUTPUT_FILE=$(mktemp --suffix=.log \
+    "linux_system_info_$(date +%Y%m%d%H%M%S)_XXXXXX") || {
+    echo "Error: Unable to create secure audit log." >&2
+    exit 1
+}
 
 echo -e "\e[32m"
 cat << "EOF"
