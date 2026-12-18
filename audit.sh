@@ -8,6 +8,20 @@ OUTPUT_FILE=$(mktemp --suffix=.log \
     exit 1
 }
 
+if [[ "$EUID" -eq 0 ]]; then
+    AUDIT_MODE="privileged"
+else
+    AUDIT_MODE="limited"
+fi
+
+printf 'Audit Mode: %s\nEffective UID: %s\n' \
+    "$AUDIT_MODE" "$EUID" | tee -a "$OUTPUT_FILE"
+
+if [[ "$AUDIT_MODE" == "limited" ]]; then
+    echo "[WARNING] Running without root privileges."
+    echo "[WARNING] Some security checks will be skipped."
+fi
+
 echo -e "\e[32m"
 cat << "EOF"
 ********************************************************************
@@ -42,11 +56,24 @@ run_and_log() {
     "$@" >> "$OUTPUT_FILE" 2>&1
 }
 
+run_root_and_log() {
+    if [[ $# -lt 2 ]]; then
+        printf 'Error: Missing command or title\n' >&2
+        return 2
+    fi
+
+    if [[ "$EUID" -ne 0 ]]; then
+        run_and_log "$1" printf '%s\n' \
+            "[SKIPPED] Root privileges required."
+        return
+    fi
+
+    run_and_log "$@"
+}
+
 echo -e "\e[33m"
 log_and_echo "Section 1 - System Information"
 echo -e "\e[0m"
-
-
 
 
 run_and_log "OS Distribution" cat /etc/*-release | grep PRETTY_NAME | cut -d '\"' -f2
@@ -77,7 +104,8 @@ echo -e "\e[33m"
 log_and_echo "Section 4 - Security Configurations"
 echo -e "\e[0m"
 
-run_and_log "Firewall Rules" sudo iptables -L -n; sudo firewall-cmd --list-all
+run_root_and_log "iptables Firewall Rules" iptables -L -n
+run_root_and_log "Firewalld Configuration" firewall-cmd --list-all
 run_and_log "SELinux Status" sestatus || echo 'SELinux not installed'
 run_and_log "Listening Ports" ss -tuln
 
