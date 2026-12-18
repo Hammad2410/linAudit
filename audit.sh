@@ -71,7 +71,7 @@ echo -e "\e[0m"
 run_and_log "Users" cat /etc/passwd | awk -F: '{print \$1}'
 run_and_log "Password Policies" chage -l $(whoami)
 run_and_log "Privileged Accounts" getent group sudo wheel
-run_and_log "Currently Logged-in Users" w
+run_and_log "Currently Logged-in Users" who
 
 echo -e "\e[33m"
 log_and_echo "Section 4 - Security Configurations"
@@ -80,7 +80,16 @@ echo -e "\e[0m"
 run_and_log "Firewall Rules" sudo iptables -L -n; sudo firewall-cmd --list-all
 run_and_log "SELinux Status" sestatus || echo 'SELinux not installed'
 run_and_log "Listening Ports" ss -tuln
-run_and_log "SSH Configuration" grep -Ev '^#|^$' /etc/ssh/sshd_config
+
+collect_ssh_settings() {
+    awk '
+        tolower($1) ~ /^(permitrootlogin|passwordauthentication|pubkeyauthentication|permitemptypasswords|kbdinteractiveauthentication|maxauthtries|x11forwarding|allowtcpforwarding|usepam)$/ {
+            print $1, $2
+        }
+    ' /etc/ssh/sshd_config
+}
+
+run_and_log "SSH Security Settings" collect_ssh_settings
 
 echo -e "\e[33m"
 log_and_echo "Section 5 - Installed Software"
@@ -91,8 +100,10 @@ echo -e "\e[33m"
 log_and_echo "Section 6 - Process & Service Information"
 echo -e "\e[0m"
 
-run_and_log "Running Processes" ps aux
-run_and_log "Cron Jobs" ls -l /etc/cron.*; crontab -l; systemctl list-timers
+run_and_log "Running Processes" ps -eo pid,ppid,user,comm,pcpu,pmem,stat
+run_and_log "Cron Permissions" ls -ld /etc/cron.*
+run_and_log "Cron File Metadata" ls -l /etc/cron.*
+run_and_log "System Timers" systemctl list-timers --all --no-pager
 run_and_log "Active Services" systemctl list-units --type=service --state=running
 
 echo -e "\e[33m"
@@ -127,7 +138,7 @@ echo -e "\e[33m"
 log_and_echo "Section 11 - Backup and Recovery"
 echo -e "\e[0m"
 
-run_and_log "Cron backups" grep backup /etc/crontab; ls -l /etc/cron.* | grep backup
+run_and_log "Backup Schedule Metadata";  ls -l /etc/crontab
 
 echo -e "\e[33m"
 log_and_echo "Section 12 - Vulnerability Assessment"
