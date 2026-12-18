@@ -2,6 +2,8 @@
 
 umask 077
 
+COMMAND_TIMEOUT="${LINAUDIT_TIMEOUT:-30}"
+
 OUTPUT_FILE=$(mktemp --suffix=.log \
     "linux_system_info_$(date +%Y%m%d%H%M%S)_XXXXXX") || {
     echo "Error: Unable to create secure audit log." >&2
@@ -41,6 +43,22 @@ log_and_echo() {
     echo -e "\n===== $1 =====" | tee -a "$OUTPUT_FILE"
 }
 
+execute_with_timeout() {
+    if declare -F -- "$1" >/dev/null; then
+        (
+            export -f "$1" || exit 1
+
+            command timeout --kill-after=5s \
+                "${COMMAND_TIMEOUT}s" \
+                bash -c '"$@"' linaudit "$@"
+        )
+    else
+        command timeout --kill-after=5s \
+            "${COMMAND_TIMEOUT}s" "$@"
+    fi
+}
+
+
 
 run_and_log() {
     if [[ $# -lt 2 ]]; then
@@ -49,11 +67,34 @@ run_and_log() {
     fi
 
     local title="$1"
+    local status=0
+
     shift
 
     printf '\n--- %s ---\n' "$title" >> "$OUTPUT_FILE" || return 1
 
-    "$@" </dev/null >> "$OUTPUT_FILE" 2>&1
+    execute_with_timeout "$@" \
+        </dev/null >> "$OUTPUT_FILE" 2>&1 || status=$?
+
+    case "$status" in
+        0)
+            printf '[STATUS] SUCCESS\n' >> "$OUTPUT_FILE"
+            ;;
+        124)
+            printf '[STATUS] TIMEOUT (%s seconds)\n' \
+                "$COMMAND_TIMEOUT" >> "$OUTPUT_FILE"
+            ;;
+        137)
+            printf '[STATUS] TERMINATED (exit code 137)\n' \
+                >> "$OUTPUT_FILE"
+            ;;
+        *)
+            printf '[STATUS] FAILED (exit code %s)\n' \
+                "$status" >> "$OUTPUT_FILE"
+            ;;
+    esac
+
+    return "$status"
 }
 
 run_root_and_log() {
@@ -74,7 +115,6 @@ run_root_and_log() {
 echo -e "\e[33m"
 log_and_echo "Section 1 - System Information"
 echo -e "\e[0m"
-
 
 run_and_log "OS Distribution" cat /etc/*-release | grep PRETTY_NAME | cut -d '\"' -f2
 run_and_log "Kernel" uname -r
