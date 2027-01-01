@@ -67,29 +67,53 @@ run_and_log() {
 
 
     local title="$1"
-    local status=0
+    local exit_code=0
+    local started_at elapsed status reason
 
     shift
 
     printf '\n--- %s ---\n' "$title" >> "$OUTPUT_FILE" || fatal_error "Unable to write audit heading."
 
+    started_at=$SECONDS
+
     execute_with_timeout "$@" \
         </dev/null >> "$OUTPUT_FILE" 2>&1 || status=$?
 
-    case "$status" in
+    elapsed="$((SECONDS - started_at))s"    
+
+    case "$exit_code" in
         0)
-            record_check_result "SUCCESS" "$status"
+            status="SUCCESS"
+            reason="Command completed"
             ;;
         124)
-            record_check_result "TIMEOUT" "$status"
+            status="TIMEOUT"
+            reason="Timeout indicator or command returned 124"
+            ;;
+        125)
+            status="FAILED"
+            reason="Timeout runner error or command returned 125"
+            ;;
+        126)
+            status="FAILED"
+            reason="Command could not be invoked or returned 126"
+            ;;
+        127)
+            status="FAILED"
+            reason="Command not found or returned 127"
             ;;
         137)
-            record_check_result "TERMINATED" "$status"
+            status="TERMINATED"
+            reason="SIGKILL indicator or command returned 137"
             ;;
         *)
-            record_check_result "FAILED" "$status"
+            status="FAILED"
+            reason="Command returned a non-zero status"
             ;;
     esac
+
+    record_check_result \
+        "$status" "$exit_code" "$elapsed" "$reason"
 
     return 0
 }
@@ -106,7 +130,8 @@ run_root_and_log() {
         printf 'Root privileges required.\n' >> "$OUTPUT_FILE" ||
             fatal_error "Unable to write audit log."
 
-        record_check_result "SKIPPED" "N/A"
+        record_check_result "SKIPPED" "N/A" "N/A" \
+    "Root privileges required"
 
         return 0
     fi
@@ -130,6 +155,8 @@ fatal_error() {
 record_check_result() {
     local status="$1"
     local exit_code="$2"
+    local duration="${3:-N/A}"
+    local reason="${4:-Not specified}"
 
     TOTAL_CHECKS=$((TOTAL_CHECKS + 1))
 
@@ -151,9 +178,9 @@ record_check_result() {
             ;;
     esac
 
-    printf '[STATUS] %s | Exit Code: %s\n' \
-        "$status" "$exit_code" >> "$OUTPUT_FILE" ||
-        fatal_error "Unable to write audit results."
+    printf '[STATUS] %s | Exit Code: %s | Duration: %s | Reason: %s\n' \
+    "$status" "$exit_code" "$duration" "$reason" >> "$OUTPUT_FILE" ||
+    fatal_error "Unable to write audit results."
 }
 
 print_audit_summary() {
