@@ -1,0 +1,3 @@
+#!/bin/bash
+
+COMMAND_TIMEOUT="${LINAUDIT_TIMEOUT:-30}"
