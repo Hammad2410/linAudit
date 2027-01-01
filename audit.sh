@@ -22,7 +22,7 @@ source "$SCRIPT_DIR/collectors/vulnerability.sh" || exit 1
 
 main(){
     
-    initialize_audit || return 1
+    initialize_audit || fatal_error "Audit initialization failed."
     audit_system
     audit_hardware
     audit_accounts
@@ -36,8 +36,20 @@ main(){
     audit_backup
     audit_vulnerability
 
+    print_audit_summary | tee -a "$OUTPUT_FILE" ||
+        fatal_error "Unable to write audit summary."
 
-echo -e "\e[32m"
-echo -e "\n\nInformation collection complete. Output saved to $OUTPUT_FILE"
+    printf '\nReport saved: %s\n' "$OUTPUT_FILE"
+
+    if (( FAILED_CHECKS + TIMEOUT_CHECKS + SKIPPED_CHECKS > 0 )); then
+        return 2
+    fi
+
+    return 0
+
+#echo -e "\e[32m"
+#echo -e "\n\nInformation collection complete. Output saved to $OUTPUT_FILE"
 
 }
+
+main "$@"

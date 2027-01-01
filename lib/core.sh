@@ -62,52 +62,105 @@ execute_with_timeout() {
 
 run_and_log() {
     if [[ $# -lt 2 ]]; then
-        printf 'Error: Missing command or title\n' >&2
-        return 2
+        fatal_error "Missing command or audit title."
     fi
+
 
     local title="$1"
     local status=0
 
     shift
 
-    printf '\n--- %s ---\n' "$title" >> "$OUTPUT_FILE" || return 1
+    printf '\n--- %s ---\n' "$title" >> "$OUTPUT_FILE" || fatal_error "Unable to write audit heading."
 
     execute_with_timeout "$@" \
         </dev/null >> "$OUTPUT_FILE" 2>&1 || status=$?
 
     case "$status" in
         0)
-            printf '[STATUS] SUCCESS\n' >> "$OUTPUT_FILE"
+            record_check_result "SUCCESS" "$status"
             ;;
         124)
-            printf '[STATUS] TIMEOUT (%s seconds)\n' \
-                "$COMMAND_TIMEOUT" >> "$OUTPUT_FILE"
+            record_check_result "TIMEOUT" "$status"
             ;;
         137)
-            printf '[STATUS] TERMINATED (exit code 137)\n' \
-                >> "$OUTPUT_FILE"
+            record_check_result "TERMINATED" "$status"
             ;;
         *)
-            printf '[STATUS] FAILED (exit code %s)\n' \
-                "$status" >> "$OUTPUT_FILE"
+            record_check_result "FAILED" "$status"
             ;;
     esac
 
-    return "$status"
+    return 0
 }
 
 run_root_and_log() {
     if [[ $# -lt 2 ]]; then
-        printf 'Error: Missing command or title\n' >&2
-        return 2
+        fatal_error "Missing privileged command or title."
     fi
 
     if [[ "$EUID" -ne 0 ]]; then
-        run_and_log "$1" printf '%s\n' \
-            "[SKIPPED] Root privileges required."
-        return
+        printf '\n--- %s ---\n' "$1" >> "$OUTPUT_FILE" ||
+            fatal_error "Unable to write audit heading."
+
+        printf 'Root privileges required.\n' >> "$OUTPUT_FILE" ||
+            fatal_error "Unable to write audit log."
+
+        record_check_result "SKIPPED" "N/A"
+
+        return 0
     fi
 
     run_and_log "$@"
+}
+
+initialize_error_handling() {
+    TOTAL_CHECKS=0
+    SUCCESSFUL_CHECKS=0
+    FAILED_CHECKS=0
+    TIMEOUT_CHECKS=0
+    SKIPPED_CHECKS=0
+}
+
+fatal_error() {
+    printf '[FATAL] %s\n' "$*" >&2
+    exit 1
+}
+
+record_check_result() {
+    local status="$1"
+    local exit_code="$2"
+
+    TOTAL_CHECKS=$((TOTAL_CHECKS + 1))
+
+    case "$status" in
+        SUCCESS)
+            SUCCESSFUL_CHECKS=$((SUCCESSFUL_CHECKS + 1))
+            ;;
+        FAILED|TERMINATED)
+            FAILED_CHECKS=$((FAILED_CHECKS + 1))
+            ;;
+        TIMEOUT)
+            TIMEOUT_CHECKS=$((TIMEOUT_CHECKS + 1))
+            ;;
+        SKIPPED)
+            SKIPPED_CHECKS=$((SKIPPED_CHECKS + 1))
+            ;;
+        *)
+            fatal_error "Unknown check status: $status"
+            ;;
+    esac
+
+    printf '[STATUS] %s | Exit Code: %s\n' \
+        "$status" "$exit_code" >> "$OUTPUT_FILE" ||
+        fatal_error "Unable to write audit results."
+}
+
+print_audit_summary() {
+    printf '\n===== Audit Summary =====\n'
+    printf 'Total Checks: %s\n' "$TOTAL_CHECKS"
+    printf 'Successful:   %s\n' "$SUCCESSFUL_CHECKS"
+    printf 'Failed:       %s\n' "$FAILED_CHECKS"
+    printf 'Timeouts:     %s\n' "$TIMEOUT_CHECKS"
+    printf 'Skipped:      %s\n' "$SKIPPED_CHECKS"
 }
